@@ -1,31 +1,52 @@
+"""
+MegaSource - Arabic Legal Sources
+TMDB -> Official "Where to Watch" page
+"""
+
 import json
 import urllib.error
 import urllib.parse
 import urllib.request
 
+
 TITLE = "Arabic Legal Sources"
-VERSION = "1.0.0"
-DESCRIPTION = "Arabic movies and series - legal providers"
+VERSION = "1.1.0"
+DESCRIPTION = "Arabic movies and series - legal external sources"
 
 USER_AGENT = "Mozilla/5.0"
 
-TMDB_API_KEY = "6641abaf0b32b7b3ab963dbfa9a87d94"
+# ضع مفتاح TMDB هنا إذا لم يكن MegaSource يمرره عبر config
+TMDB_API_KEY = ""
 
 
 def _request(url):
+
     req = urllib.request.Request(
         url,
-        headers={"User-Agent": USER_AGENT}
+        headers={
+            "User-Agent": USER_AGENT,
+            "Accept": "application/json"
+        }
     )
 
     try:
-        with urllib.request.urlopen(req, timeout=15) as r:
-            return r.status, r.read().decode("utf-8", errors="replace")
+        with urllib.request.urlopen(req, timeout=15) as response:
+            return (
+                response.status,
+                response.read().decode(
+                    "utf-8",
+                    errors="replace"
+                )
+            )
+
     except Exception:
         return 0, ""
 
 
-def _tmdb(path, params):
+def _tmdb(path, params=None):
+
+    params = params or {}
+
     params["api_key"] = TMDB_API_KEY
 
     url = (
@@ -55,61 +76,69 @@ def imdb_to_tmdb(imdb_id):
         }
     )
 
-    if data.get("movie_results"):
-        x = data["movie_results"][0]
+    movies = data.get("movie_results", [])
+
+    if movies:
+
+        item = movies[0]
 
         return {
             "type": "movie",
-            "id": x["id"],
-            "title": x.get("title", "")
+            "id": item.get("id"),
+            "title": item.get("title", "")
         }
 
-    if data.get("tv_results"):
-        x = data["tv_results"][0]
+    shows = data.get("tv_results", [])
+
+    if shows:
+
+        item = shows[0]
 
         return {
-            "type": "tv",
-            "id": x["id"],
-            "title": x.get("name", "")
+            "type": "series",
+            "id": item.get("id"),
+            "title": item.get("name", "")
         }
 
     return None
 
 
-def _providers(media_type, tmdb_id):
+def get_watch_page(media_type, tmdb_id):
 
-    endpoint = (
-        f"/movie/{tmdb_id}/watch/providers"
-        if media_type == "movie"
-        else f"/tv/{tmdb_id}/watch/providers"
-    )
+    if media_type == "movie":
 
-    data = _tmdb(endpoint, {})
-    saudi = data.get("results", {}).get("SA", {})
+        path = f"/movie/{tmdb_id}/watch/providers"
 
-    providers = []
+    else:
 
-    for group in ("flatrate", "free", "ads", "rent", "buy"):
+        path = f"/tv/{tmdb_id}/watch/providers"
 
-        for provider in saudi.get(group, []):
+    data = _tmdb(path)
 
-            name = provider.get("provider_name")
-            logo = provider.get("logo_path")
+    results = data.get("results", {})
 
-            if name and name not in [x["name"] for x in providers]:
+    # السعودية أولاً
+    saudi = results.get("SA")
 
-                providers.append({
-                    "name": name,
-                    "logo": (
-                        "https://image.tmdb.org/t/p/w92"
-                        + logo
-                        if logo else ""
-                    )
-                })
+    if saudi:
 
-    link = saudi.get("link")
+        link = saudi.get("link")
 
-    return providers, link
+        if link:
+            return link
+
+    # في حال لم يوجد مزود سعودي
+    for country in results.values():
+
+        if not isinstance(country, dict):
+            continue
+
+        link = country.get("link")
+
+        if link:
+            return link
+
+    return None
 
 
 def movie(imdb_id):
@@ -119,7 +148,7 @@ def movie(imdb_id):
     if not info:
         return {}
 
-    providers, link = _providers(
+    link = get_watch_page(
         "movie",
         info["id"]
     )
@@ -129,8 +158,7 @@ def movie(imdb_id):
 
     return {
         "url": link,
-        "title": info["title"],
-        "providers": providers
+        "title": info["title"]
     }
 
 
@@ -141,8 +169,8 @@ def series(imdb_id, season, episode):
     if not info:
         return {}
 
-    providers, link = _providers(
-        "tv",
+    link = get_watch_page(
+        "series",
         info["id"]
     )
 
@@ -153,29 +181,39 @@ def series(imdb_id, season, episode):
         "url": link,
         "title": info["title"],
         "season": season,
-        "episode": episode,
-        "providers": providers
+        "episode": episode
     }
 
 
-def get_streams(media_type, media_id, config=None):
+def get_streams(
+    media_type,
+    media_id,
+    config=None
+):
 
     global TMDB_API_KEY
 
-    if config and config.get("tmdb_api_key"):
-        TMDB_API_KEY = config["tmdb_api_key"]
+    # دعم إعداد MegaSource
+    if isinstance(config, dict):
+
+        key = config.get("tmdb_api_key")
+
+        if key:
+            TMDB_API_KEY = str(key).strip()
 
     if not TMDB_API_KEY:
         return []
 
     imdb_id = media_id
-    season = episode = None
+    season = None
+    episode = None
 
     if ":" in media_id:
 
         parts = media_id.split(":", 2)
 
         if len(parts) == 3:
+
             imdb_id = parts[0]
             season = parts[1]
             episode = parts[2]
@@ -184,7 +222,21 @@ def get_streams(media_type, media_id, config=None):
 
         info = movie(imdb_id)
 
-    elif media_type == "series" and season and episode:
+        if not info:
+            return []
+
+        return [
+            {
+                "name": TITLE,
+                "title": "▶ مشاهدة قانونية",
+                "externalUrl": info["url"]
+            }
+        ]
+
+    if media_type == "series":
+
+        if not season or not episode:
+            return []
 
         info = series(
             imdb_id,
@@ -192,34 +244,18 @@ def get_streams(media_type, media_id, config=None):
             int(episode)
         )
 
-    else:
-        return []
+        if not info:
+            return []
 
-    if not info or not info.get("url"):
-        return []
-
-    provider_names = ", ".join(
-        x["name"]
-        for x in info.get("providers", [])
-    )
-
-    title = (
-        "مشاهدة قانونية"
-        + (f" — {provider_names}" if provider_names else "")
-    )
-
-    return [
-        {
-            "name": TITLE,
-            "title": title,
-            "url": info["url"],
-            "behaviorHints": {
-                "notMyMetadata": True,
-                "proxyHeaders": {
-                    "request": {
-                        "User-Agent": USER_AGENT
-                    }
-                }
+        return [
+            {
+                "name": TITLE,
+                "title": (
+                    "▶ مشاهدة قانونية "
+                    f"S{int(season):02d}E{int(episode):02d}"
+                ),
+                "externalUrl": info["url"]
             }
-        }
-  ]
+        ]
+
+    return []
