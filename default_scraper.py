@@ -16,7 +16,7 @@ DESCRIPTION = "Arabic movies and series - legal external sources"
 USER_AGENT = "Mozilla/5.0"
 
 # ضع مفتاح TMDB هنا إذا لم يكن MegaSource يمرره عبر config
-TMDB_API_KEY = ""
+TMDB_API_KEY = "6641abaf0b32b7b3ab963dbfa9a87d94"
 
 
 def _request(url):
