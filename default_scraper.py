@@ -9,7 +9,7 @@ DESCRIPTION = "Arabic movies and series - legal providers"
 
 USER_AGENT = "Mozilla/5.0"
 
-TMDB_API_KEY = ""
+TMDB_API_KEY = "6641abaf0b32b7b3ab963dbfa9a87d94"
 
 
 def _request(url):
